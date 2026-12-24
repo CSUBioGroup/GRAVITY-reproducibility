@@ -22,7 +22,15 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=panel_dir / "outputs" / "fig3d.png")
     args = parser.parse_args()
 
-    summary = pd.read_csv(args.input_dir / "fig3d_summary.csv").set_index("method")
+    scores = pd.read_csv(args.input_dir / "fig3d_classification_comparison.csv")
+    render(scores, args.input_dir, args.output, "range_matched")
+    render(scores, args.input_dir, args.output.with_name(args.output.stem + "_raw" + args.output.suffix), "raw")
+
+
+def render(scores, input_dir, output, mode):
+    summary = scores.loc[scores.classification == mode].set_index("method")
+    n = int(summary.n_genes.iloc[0])
+    baseline = int(summary.always_neutral_correct.iloc[0])
     figure = plt.figure(figsize=(10, 6), dpi=300)
     grid = figure.add_gridspec(2, 2, height_ratios=(0.6, 1.4), width_ratios=(1, 1), hspace=0.52, wspace=0.38)
 
@@ -31,9 +39,10 @@ def main() -> None:
     agreement_bars = agreement_axis.barh(agreement.index, agreement.values, color=[METHOD_COLORS[method] for method in agreement.index])
     for bar, value in zip(agreement_bars, agreement.values):
         agreement_axis.text(value + 0.8, bar.get_y() + bar.get_height() / 2, f"{value:d}", va="center", fontsize=10)
-    agreement_axis.set_title("Label Agreement", fontsize=13)
-    agreement_axis.set_xlabel("Correct Count", fontsize=10)
-    agreement_axis.set_xlim(left=0)
+    title = "Raw cosine thresholds" if mode == "raw" else "Historical scaling to reference range"
+    agreement_axis.set_title(title, fontsize=12)
+    agreement_axis.set_xlabel(f"Correct out of {n} genes (always Neutral: {baseline})", fontsize=10)
+    agreement_axis.set_xlim(0, n)
     agreement_axis.invert_yaxis()
     agreement_axis.spines[["top", "right"]].set_visible(False)
 
@@ -47,13 +56,17 @@ def main() -> None:
             x_position, alignment, color = value / 2, "center", "white"
         cosine_axis.text(x_position, bar.get_y() + bar.get_height() / 2, f"{value:.2f}", va="center", ha=alignment, color=color, fontsize=10)
     cosine_axis.axvline(0, color="black", linewidth=0.8)
-    cosine_axis.set_title("Kappa & Gamma Cosine", fontsize=13)
+    cosine_axis.set_title("Raw rate cosine vs. reference", fontsize=12)
+    cosine_axis.margins(x=0.2)
     cosine_axis.set_xlabel("Spearman rho", fontsize=10)
     cosine_axis.invert_yaxis()
     cosine_axis.spines[["top", "right"]].set_visible(False)
 
     for axis, method in zip((figure.add_subplot(grid[1, 0]), figure.add_subplot(grid[1, 1])), ("GRAVITY", "CellDancer")):
-        matrix = pd.read_csv(args.input_dir / f"{method.lower()}_label_confusion.csv", index_col=0).reindex(index=LABELS, columns=LABELS, fill_value=0)
+        suffix = "raw_confusion.csv" if mode == "raw" else "label_confusion.csv"
+        matrix = pd.read_csv(input_dir / f"{method.lower()}_{suffix}", index_col=0).reindex(
+            index=LABELS, columns=LABELS, fill_value=0
+        )
         sns.heatmap(matrix, annot=True, fmt="d", cmap="GnBu", cbar=False, square=True, ax=axis, linewidths=0.5, linecolor="white")
         axis.set_title(method, fontsize=13)
         axis.set_xlabel("Predicted Label", fontsize=10)
@@ -62,8 +75,8 @@ def main() -> None:
         axis.tick_params(axis="y", rotation=0, labelsize=8)
 
     figure.subplots_adjust(left=0.08, right=0.98, bottom=0.08, top=0.94, wspace=0.38, hspace=0.52)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(args.output, dpi=600, bbox_inches="tight")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output, dpi=600, bbox_inches="tight")
     plt.close(figure)
 
 

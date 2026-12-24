@@ -23,9 +23,3 @@ Quadrifurcating,scVelo,0.7729
 Quadrifurcating,TFvelo,0.5203
 Quadrifurcating,RegVelo,0.4652852935999643
 Quadrifurcating,GRAVITY_naive,0.4835
-Average,GRAVITY,0.527425
-Average,CellDancer,0.199675
-Average,scVelo,0.457
-Average,TFvelo,0.135475
-Average,RegVelo,-0.0689942393
-Average,GRAVITY_naive,0.4534

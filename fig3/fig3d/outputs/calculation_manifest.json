@@ -1,5 +1,8 @@
 {
+  "source": "per-gene cache",
   "n_genes": 100,
-  "gene_selection": "archived top 100 absolute expression-process Spearman scores in CellDancer",
-  "source": "bundled per-gene calculation cache"
+  "gene_selection": "Top 100 by absolute CellDancer expression vs cell-cycle position Spearman",
+  "raw": "Direct thresholds on predicted cosines",
+  "range_matched": "Historical variant using the evaluation reference minimum and maximum",
+  "cosine_spearman": "Raw predicted vs reference cosines on the selected genes"
 }
