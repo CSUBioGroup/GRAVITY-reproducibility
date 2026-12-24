@@ -69,7 +69,16 @@ def main() -> None:
 
     figure = plt.figure(figsize=(12, 7), dpi=300)
     grid = figure.add_gridspec(2, 2, width_ratios=(1.05, 1.65), wspace=0.35, hspace=0.38)
-    figure.add_subplot(grid[0, 0]).set_axis_off()
+    key = figure.add_subplot(grid[0, 0])
+    key.set_axis_off()
+    key.text(0.04, 0.87, "Rate cosine categories", fontsize=12, weight="bold")
+    for y, (label, rule) in zip((0.65, 0.45, 0.25), [
+        ("Cooperative", "cosine > 0.5"),
+        ("Neutral", "−0.5 ≤ cosine ≤ 0.5"),
+        ("Destabilizing", "cosine < −0.5"),
+    ]):
+        key.text(0.04, y, label, fontsize=11, weight="bold")
+        key.text(0.49, y, rule, fontsize=11)
     draw_gene(figure.add_subplot(grid[0, 1]), table, "Neutral", "CPEB2", show_xlabel=False)
     draw_gene(figure.add_subplot(grid[1, 0]), table, "Cooperative", "PTX3", show_xlabel=True)
     draw_gene(figure.add_subplot(grid[1, 1]), table, "Destabilizing", "H2AFZ", show_xlabel=True)

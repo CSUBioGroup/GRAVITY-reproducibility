@@ -1,0 +1,5 @@
+method,classification,n_genes,label_agreement_count,changed_from_raw,macro_recall,always_neutral_correct,cosine_spearman
+GRAVITY,raw,100,53,0,0.4244073536526367,53,0.29866186618661866
+GRAVITY,range_matched,100,51,19,0.4298903402676988,53,0.29866186618661866
+CellDancer,raw,100,31,0,0.3108772778584099,53,-0.08406840684068406
+CellDancer,range_matched,100,31,5,0.3108772778584099,53,-0.08406840684068406

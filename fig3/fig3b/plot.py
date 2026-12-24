@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Reproduce Fig. 3b: RPE1 cell-cycle position and velocity fields.
 
-The raw RPE1 objects are intentionally kept outside this repository.  Point
-``--work-root`` at the GRAVITY working directory that contains ``fig3_work``.
+The default input is the bundled per-cell export from historical model outputs.
 """
 
 from __future__ import annotations
@@ -10,7 +9,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import anndata as ad
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -19,14 +17,7 @@ from scipy.stats import spearmanr
 from sklearn.neighbors import NearestNeighbors
 
 
-# Values printed in the published Fig. 3b. Measured values are saved separately.
-REPORTED_SPEARMAN = {
-    "GRAVITY": 0.9991,
-    "scVelo": 0.2899,
-    "CellDancer": 0.9884,
-    "TFvelo": 0.5271,
-    "RegVelo": 0.5187,
-}
+METHODS = ("GRAVITY", "scVelo", "CellDancer", "TFvelo", "RegVelo")
 
 
 def normalize(values: np.ndarray) -> np.ndarray:
@@ -51,7 +42,7 @@ def plot_panel(
     pseudotime: np.ndarray,
     title: str,
     velocity: np.ndarray | None = None,
-    reported_score: float | None = None,
+    score: float | None = None,
 ) -> None:
     axis.scatter(
         embedding[:, 0],
@@ -64,6 +55,8 @@ def plot_panel(
     )
     if velocity is not None:
         valid = np.isfinite(velocity).all(axis=1)
+        if not valid.any():
+            raise ValueError(f"No finite velocity vectors for {title}")
         indices = representative_cells(embedding[valid])
         coordinates = embedding[valid][indices]
         vectors = velocity[valid][indices]
@@ -94,53 +87,54 @@ def plot_panel(
                 color="black",
                 zorder=3,
             )
-    label = title if reported_score is None else f"{title}\nLatent time Spearman = {reported_score:.3f}"
+    label = title if score is None else f"{title}\nLatent time Spearman = {score:.3f}"
     axis.set_title(label, fontsize=12, fontweight="bold")
     axis.set_axis_off()
     axis.set_aspect("equal")
 
 
-def metric_against_reference(
-    reference_ids: pd.Index, reference_time: np.ndarray, ids: np.ndarray, pseudotime: np.ndarray
-) -> float:
-    estimated = pd.Series(pseudotime, index=pd.Index(ids.astype(str)))
-    truth = pd.Series(reference_time, index=reference_ids.astype(str))
-    common = truth.index.intersection(estimated.index)
-    return float(spearmanr(truth.loc[common], estimated.loc[common], nan_policy="omit")[0])
+def panel_values(frame: pd.DataFrame, name: str):
+    xy = frame[[name + "_x", name + "_y"]].to_numpy(dtype=float)
+    time = frame[name + "_time"].to_numpy(dtype=float)
+    if not np.isfinite(xy).all() or not np.isfinite(time).all() or np.ptp(time) == 0:
+        raise ValueError(f"Invalid coordinates or time for {name}")
+    return xy, time
+
+
+def build_panels(frame: pd.DataFrame):
+    if frame.empty or not frame.index.is_unique or frame.index.hasnans:
+        raise ValueError("Expected unique, non-null cell IDs")
+    coords, reference = panel_values(frame, "reference")
+    panels = [("Relative Cell Cycle Position", coords, reference, None, None)]
+    for name in METHODS:
+        embedding, time = panel_values(frame, name)
+        velocity = frame[[name + "_vx", name + "_vy"]].to_numpy(dtype=float)
+        score = float(spearmanr(reference, time)[0])
+        panels.append((name, embedding, time, velocity, score))
+    return panels
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--work-root", type=Path, required=True)
-    parser.add_argument("--output", type=Path, default=Path("outputs/fig3b.png"))
+    folder = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description=__doc__)
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--work-root", type=Path, help="Read the archived H5ADs under fig3_work/inputs")
+    sources.add_argument("--input", type=Path, default=folder / "inputs" / "fig3b_cells.csv")
+    parser.add_argument("--output", type=Path, default=folder / "outputs" / "fig3b.png")
     args = parser.parse_args()
 
-    source = args.work_root / "fig3_work" / "inputs" / "rpe1"
-    result = args.work_root / "fig3_work" / "results" / "rpe1"
-    reference = ad.read_h5ad(source / "rpe1_cc.h5ad", backed="r")
-    reference_embedding = np.asarray(reference.obsm["X_umap"])
-    reference_time = pd.to_numeric(reference.obs["Cell_cycle_relativePos"], errors="coerce").to_numpy()
-    reference_ids = reference.obs_names.astype(str)
-
-    gravity = np.load(result / "gravity_pseudotime.npz", allow_pickle=True)
-    celldancer = np.load(result / "celldancer_pseudotime.npz", allow_pickle=True)
-    scvelo = ad.read_h5ad(source / "rpe1_velocity_scvelo.h5ad", backed="r")
-    tfvelo = ad.read_h5ad(source / "TFvelo_all.h5ad", backed="r")
-    regvelo = ad.read_h5ad(source / "adata_processed_rpe1_regvelo.h5ad", backed="r")
-
-    panels = [
-        ("Relative Cell Cycle Position", reference_embedding, reference_time, None, None),
-        ("GRAVITY", gravity["embedding"], gravity["pseudotime"], gravity["velocity"], REPORTED_SPEARMAN["GRAVITY"]),
-        ("scVelo", np.asarray(scvelo.obsm["X_umap"]), np.asarray(scvelo.obs["dynamical_velocity_pseudotime"]), np.asarray(scvelo.obsm["dynamical_velocity_umap"]), REPORTED_SPEARMAN["scVelo"]),
-        ("CellDancer", celldancer["embedding"], celldancer["pseudotime"], celldancer["velocity"], REPORTED_SPEARMAN["CellDancer"]),
-        ("TFvelo", np.asarray(tfvelo.obsm["X_umap"]), np.asarray(tfvelo.obs["velocity_pseudotime"]), np.asarray(tfvelo.obsm["velocity_umap"]), REPORTED_SPEARMAN["TFvelo"]),
-        ("RegVelo", np.asarray(regvelo.obsm["X_umap"]), np.asarray(regvelo.layers["fit_t"]).mean(axis=1), np.asarray(regvelo.obsm["velocity_umap"]), REPORTED_SPEARMAN["RegVelo"]),
-    ]
+    if args.work_root is None:
+        frame = pd.read_csv(args.input, index_col="cell_id", float_precision="round_trip")
+    else:
+        from export import read_h5ad_inputs
+        frame = read_h5ad_inputs(args.work_root)
+    panels = build_panels(frame)
+    metrics = [(panel[0], panel[4], len(frame)) for panel in panels[1:]]
 
     fig, axes = plt.subplots(2, 3, figsize=(12, 8), dpi=300)
     for axis, panel in zip(axes.flat, panels):
-        title, embedding, pseudotime, velocity, reported_score = panel
-        plot_panel(axis, embedding, pseudotime, title, velocity, reported_score)
+        title, embedding, pseudotime, velocity, score = panel
+        plot_panel(axis, embedding, pseudotime, title, velocity, score)
     fig.tight_layout(pad=0.8, rect=(0, 0, 0.94, 1))
     color_axis = fig.add_axes([0.952, 0.12, 0.012, 0.25])
     fig.colorbar(
@@ -152,14 +146,7 @@ def main() -> None:
     fig.savefig(args.output, dpi=600, bbox_inches="tight")
     plt.close(fig)
 
-    metrics = [
-        ("GRAVITY", metric_against_reference(reference_ids, reference_time, gravity["cell_id"], gravity["pseudotime"])),
-        ("CellDancer", metric_against_reference(reference_ids, reference_time, celldancer["cell_id"], celldancer["pseudotime"])),
-        ("scVelo", float(spearmanr(reference_time, np.asarray(scvelo.obs["dynamical_velocity_pseudotime"]), nan_policy="omit")[0])),
-        ("TFvelo", float(spearmanr(reference_time, np.asarray(tfvelo.obs["velocity_pseudotime"]), nan_policy="omit")[0])),
-        ("RegVelo", float(spearmanr(reference_time, np.asarray(regvelo.layers["fit_t"]).mean(axis=1), nan_policy="omit")[0])),
-    ]
-    pd.DataFrame(metrics, columns=["method", "measured_spearman"]).to_csv(
+    pd.DataFrame(metrics, columns=["method", "measured_spearman", "n_cells"]).to_csv(
         args.output.with_name("fig3b_measured_spearman.csv"), index=False
     )
 
